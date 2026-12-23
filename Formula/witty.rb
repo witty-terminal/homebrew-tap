@@ -48,9 +48,9 @@ class Witty < Formula
     end
 
     Dir[share/"applications/*.desktop", share/"pkgconfig/*.pc"].each do |file|
-      next if !File.file?(file) || !File.read(file).include?("/home/runner/work/_temp/witty")
-
-      inreplace file, "/home/runner/work/_temp/witty", opt_prefix.to_s
+      if File.file?(file) && File.read(file).include?("/home/runner/work/_temp/witty")
+        inreplace file, "/home/runner/work/_temp/witty", opt_prefix.to_s
+      end
     end
   end
 

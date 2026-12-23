@@ -12,6 +12,7 @@ class Witty < Formula
   end
 
   on_linux do
+    depends_on "patchelf" => :build
     depends_on "freetype"
     depends_on "glib"
     depends_on "libx11"
@@ -19,7 +20,6 @@ class Witty < Formula
     depends_on "libxi"
     depends_on "libxrandr"
     depends_on "mesa"
-    depends_on "patchelf" => :build
 
     on_intel do
       url "https://github.com/witty-terminal/witty/releases/download/0.0.8/witty-linux-x86_64.tar.gz"
@@ -33,7 +33,7 @@ class Witty < Formula
       bin.write_exec_script prefix/"Witty.app/Contents/MacOS/witty"
     else
       bin.install "bin/witty"
-      system Formula["patchelf"].opt_bin/"patchelf",
+      system formula_opt_bin("patchelf")/"patchelf",
              "--set-rpath", "#{HOMEBREW_PREFIX}/lib:#{lib}",
              bin/"witty"
     end
@@ -42,13 +42,13 @@ class Witty < Formula
     include.install Dir["include/*"] if Dir.exist?("include")
 
     if Dir.exist?("share")
-      rm_f "share/man/.placeholder"
+      rm "share/man/.placeholder" if File.exist?("share/man/.placeholder")
       rmdir "share/man" if Dir.exist?("share/man") && Dir.empty?("share/man")
       share.install Dir["share/*"]
     end
 
     Dir[share/"applications/*.desktop", share/"pkgconfig/*.pc"].each do |file|
-      next unless File.file?(file) && File.read(file).include?("/home/runner/work/_temp/witty")
+      next if !File.file?(file) || !File.read(file).include?("/home/runner/work/_temp/witty")
 
       inreplace file, "/home/runner/work/_temp/witty", opt_prefix.to_s
     end

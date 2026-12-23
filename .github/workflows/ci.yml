@@ -1,0 +1,194 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Formula Lint & Checksum Verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Verify 40-char Action SHA pinning
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          any_re = re.compile(r"uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/.+)?)@([^\s#]+)")
+          unpinned = []
+          for wf in sorted(Path(".github/workflows").glob("*.y*ml")):
+              text = wf.read_text(encoding="utf-8")
+              for action, ref in any_re.findall(text):
+                  if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                      unpinned.append(f"{wf.name}: {action}@{ref}")
+          if unpinned:
+              raise SystemExit("Unpinned actions found:\n" + "\n".join(unpinned))
+          print("All workflow actions pinned to 40-char SHAs.")
+          PY
+
+      - name: Ruby syntax and formula structure check
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          formulas=(Formula/*.rb)
+          if [ "${#formulas[@]}" -eq 0 ]; then
+            echo "::error::No formula files found under Formula/"
+            exit 1
+          fi
+          for f in "${formulas[@]}"; do
+            ruby -c "$f"
+            grep -Eq '^class [A-Z][A-Za-z0-9]* < Formula' "$f" || {
+              echo "::error::$f: missing 'class ... < Formula'"
+              exit 1
+            }
+            for field in 'desc "' 'homepage "' 'version "' 'license "' 'def install' 'test do'; do
+              grep -qF "$field" "$f" || {
+                echo "::error::$f: missing required formula stanza '$field'"
+                exit 1
+              }
+            done
+          done
+          echo "Ruby syntax and formula structure OK"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Verify formula checksums against the upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^  version "\(.*\)"$/\1/p' Formula/witty.rb)"
+          [[ -n "$version" ]] || { echo "::error::version not found in Formula/witty.rb"; exit 1; }
+          tag="$(sed -n 's#.*releases/download/\([^/]*\)/.*#\1#p' Formula/witty.rb | head -n1)"
+          [[ -n "$tag" ]] || { echo "::error::release tag not found in Formula/witty.rb"; exit 1; }
+          [[ "${tag#v}" == "$version" ]] || { echo "::error::tag ${tag} does not match version ${version}"; exit 1; }
+          mapfile -t names < <(grep -oE 'releases/download/[^"]+' Formula/witty.rb | sed 's#.*/##')
+          [[ "${#names[@]}" -gt 0 ]] || { echo "::error::no release URLs in formula"; exit 1; }
+          scripts/verify-release.sh "$tag" "${names[@]}" | sort > "$RUNNER_TEMP/verified.sums"
+          grep -oE 'sha256 "[0-9a-f]{64}"' Formula/witty.rb | sed -E 's/sha256 "(.*)"/\1/' | sort > "$RUNNER_TEMP/formula.sha"
+          awk '{print $1}' "$RUNNER_TEMP/verified.sums" | sort > "$RUNNER_TEMP/verified.sha"
+          diff -u "$RUNNER_TEMP/verified.sha" "$RUNNER_TEMP/formula.sha"
+          echo "Formula checksums match release ${tag}"
+
+      - name: ShellCheck scripts and workflows
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck --severity=error --shell=bash scripts/verify-release.sh
+          python3 - <<'PY'
+          import subprocess
+          import tempfile
+          import yaml
+          from pathlib import Path
+
+          for wf_path in sorted(Path(".github/workflows").glob("*.y*ml")):
+              data = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+              for job_id, job in (data.get("jobs") or {}).items():
+                  for idx, step in enumerate(job.get("steps") or []):
+                      run_cmd = step.get("run")
+                      if not run_cmd or step.get("shell") == "pwsh":
+                          continue
+                      with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as tf:
+                          tf.write("#!/usr/bin/env bash\n")
+                          tf.write(run_cmd)
+                          tmp_path = tf.name
+                      try:
+                          res = subprocess.run(
+                              ["shellcheck", "--severity=error", "--shell=bash", tmp_path],
+                              capture_output=True,
+                              text=True,
+                          )
+                          if res.returncode != 0:
+                              print(f"::error::{wf_path.name} ({job_id} step {idx}):\n{res.stdout}{res.stderr}")
+                              raise SystemExit(1)
+                      finally:
+                          Path(tmp_path).unlink(missing_ok=True)
+          print("ShellCheck passed on scripts and workflow scripts.")
+          PY
+
+  formula-smoke:
+    name: Formula Smoke Install (${{ matrix.runner }})
+    needs: lint
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Homebrew
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # main
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tap local checkout and install witty formula
+        run: |
+          set -euo pipefail
+          tap_dir="$(brew --repository)/Library/Taps/witty-terminal/homebrew-tap"
+          rm -rf "$tap_dir"
+          mkdir -p "$(dirname "$tap_dir")"
+          cp -R "$PWD" "$tap_dir"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install witty-terminal/tap/witty
+
+      - name: Run brew test and CLI smoke
+        run: |
+          set -euo pipefail
+          brew test --verbose witty-terminal/tap/witty
+          witty --version
+          witty +list-themes --plain | head -n 5
+          witty +validate-config --config-file=/dev/null
+
+      - name: Brew style check
+        run: |
+          set -euo pipefail
+          brew style Formula/witty.rb
+
+  ci-gate:
+    name: CI Gate
+    needs:
+      - lint
+      - formula-smoke
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify CI Gate status
+        env:
+          LINT_RES: ${{ needs.lint.result }}
+          SMOKE_RES: ${{ needs.formula-smoke.result }}
+        run: |
+          echo "lint=$LINT_RES"
+          echo "formula-smoke=$SMOKE_RES"
+          for r in "$LINT_RES" "$SMOKE_RES"; do
+            case "$r" in
+              success) ;;
+              *) echo "Upstream job failed or was cancelled: $r"; exit 1 ;;
+            esac
+          done

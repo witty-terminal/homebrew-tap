@@ -1,0 +1,204 @@
+name: Update formula
+
+on:
+  repository_dispatch:
+    types: [new-release]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version or tag to update to, or 'latest'"
+        required: false
+        default: "latest"
+        type: string
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update Formula/witty.rb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Verify release and regenerate Formula/witty.rb
+        id: resolve
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          PAYLOAD_VERSION: ${{ github.event.client_payload.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          RAW_VERSION="${INPUT_VERSION:-$PAYLOAD_VERSION}"
+          if [[ -z "$RAW_VERSION" || "$RAW_VERSION" == "latest" ]]; then
+            TAG="$(gh release list -R witty-terminal/witty --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')"
+          else
+            if gh release view "$RAW_VERSION" -R witty-terminal/witty >/dev/null 2>&1; then
+              TAG="$RAW_VERSION"
+            elif gh release view "v${RAW_VERSION#v}" -R witty-terminal/witty >/dev/null 2>&1; then
+              TAG="v${RAW_VERSION#v}"
+            else
+              TAG="${RAW_VERSION#v}"
+            fi
+          fi
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid semantic version: '$TAG'" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          release_assets="$(gh release view "$TAG" -R witty-terminal/witty --json assets --jq '.assets[].name')"
+          candidates=(
+            "witty-macos-arm64.tar.gz"
+            "witty-macos-x86_64.tar.gz"
+            "witty-linux-aarch64.tar.gz"
+            "witty-linux-x86_64.tar.gz"
+          )
+          assets=()
+          for candidate in "${candidates[@]}"; do
+            if grep -qxF "$candidate" <<< "$release_assets"; then
+              assets+=("$candidate")
+            fi
+          done
+          [[ "${#assets[@]}" -gt 0 ]] || { echo "::error::No supported Homebrew archives found in release ${TAG}"; exit 1; }
+
+          for attempt in 1 2 3 4 5 6; do
+            if scripts/verify-release.sh "$TAG" "${assets[@]}" > "$RUNNER_TEMP/verified.sums"; then
+              break
+            fi
+            if [[ "$attempt" -eq 6 ]]; then
+              echo "::error::Release ${TAG} could not be verified; refusing to update the formula." >&2
+              exit 1
+            fi
+            echo "::warning::Verification attempt ${attempt}/6 failed; retrying in 30s"
+            sleep 30
+          done
+
+          python3 - "$VERSION" "$TAG" "$RUNNER_TEMP/verified.sums" <<'PY'
+          import sys
+          from pathlib import Path
+
+          version, tag, sums_path = sys.argv[1], sys.argv[2], sys.argv[3]
+          base = f"https://github.com/witty-terminal/witty/releases/download/{tag}"
+          digests = {}
+          for line in Path(sums_path).read_text(encoding="utf-8").splitlines():
+              digest, name = line.split(None, 1)
+              digests[name.strip()] = digest
+
+          mapping = {
+              ("macos", "arm"): "witty-macos-arm64.tar.gz",
+              ("macos", "intel"): "witty-macos-x86_64.tar.gz",
+              ("linux", "arm"): "witty-linux-aarch64.tar.gz",
+              ("linux", "intel"): "witty-linux-x86_64.tar.gz",
+          }
+          resolved = {
+              key: (f"{base}/{name}", digests[name])
+              for key, name in mapping.items()
+              if name in digests
+          }
+
+          lines = [
+              "class Witty < Formula",
+              '  desc "Fast, feature-rich, cross-platform terminal emulator written in V"',
+              '  homepage "https://witty-terminal.github.io/witty/"',
+              f'  version "{version}"',
+              '  license "MIT"',
+              "",
+          ]
+
+          for os_name, block_name in [("macos", "on_macos"), ("linux", "on_linux")]:
+              entries = [(arch, resolved[(os_name, arch)]) for arch in ("arm", "intel") if (os_name, arch) in resolved]
+              if not entries:
+                  continue
+              lines.append(f"  {block_name} do")
+              for arch, (url, sha) in entries:
+                  arch_block = "on_arm" if arch == "arm" else "on_intel"
+                  lines.append(f"    {arch_block} do")
+                  lines.append(f'      url "{url}"')
+                  lines.append(f'      sha256 "{sha}"')
+                  lines.append("    end")
+              lines.append("  end")
+              lines.append("")
+
+          lines.extend([
+              "  def install",
+              "    if OS.mac?",
+              '      prefix.install "Witty.app"',
+              '      bin.write_exec_script prefix/"Witty.app/Contents/MacOS/witty"',
+              "    else",
+              '      bin.install "bin/witty"',
+              "    end",
+              "",
+              '    lib.install Dir["lib/*"] if Dir.exist?("lib")',
+              '    include.install Dir["include/*"] if Dir.exist?("include")',
+              "",
+              '    if Dir.exist?("share")',
+              '      rm_f "share/man/.placeholder"',
+              '      rmdir "share/man" if Dir.exist?("share/man") && Dir.empty?("share/man")',
+              '      share.install Dir["share/*"]',
+              "    end",
+              "",
+              '    Dir[share/"applications/*.desktop", share/"pkgconfig/*.pc"].each do |file|',
+              '      next unless File.file?(file) && File.read(file).include?("/home/runner/work/_temp/witty")',
+              "",
+              '      inreplace file, "/home/runner/work/_temp/witty", opt_prefix.to_s',
+              "    end",
+              "  end",
+              "",
+              "  test do",
+              '    assert_match version.to_s, shell_output("#{bin}/witty --version")',
+              '    themes = shell_output("#{bin}/witty +list-themes --plain")',
+              '    assert_match "0x96f", themes',
+              '    system bin/"witty", "+validate-config", "--config-file=/dev/null"',
+              "  end",
+              "end",
+              "",
+          ])
+          Path("Formula/witty.rb").write_text("\n".join(lines), encoding="utf-8")
+          PY
+          ruby -c Formula/witty.rb
+          cat Formula/witty.rb
+
+      - name: Push update branch and open PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORMULA_VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet Formula/witty.rb; then
+            echo "Formula/witty.rb already up to date for ${FORMULA_VERSION}"
+            exit 0
+          fi
+          BRANCH="release/${FORMULA_VERSION}"
+          git config user.name "Witty Release Bot"
+          git config user.email "ulisescf.24@gmail.com"
+          git checkout -b "$BRANCH"
+          git add Formula/witty.rb
+          git commit -m "chore(formula): update witty to ${FORMULA_VERSION}"
+          git push -u origin "HEAD:refs/heads/${BRANCH}"
+          if gh pr list --head "$BRANCH" --state open --json number --jq -e '.[0].number' >/dev/null 2>&1; then
+            echo "PR already open for ${BRANCH}"
+          else
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(formula): update witty to ${FORMULA_VERSION}" \
+              --body "Automated Homebrew formula update for \`witty-terminal/witty\` \`${FORMULA_VERSION}\` verified via \`scripts/verify-release.sh\`." || \
+              echo "::warning::Branch ${BRANCH} pushed; open PR manually if workflow PR creation is disabled by org policy."
+          fi

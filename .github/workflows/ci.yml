@@ -136,7 +136,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: [ubuntu-24.04, macos-14]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -154,7 +154,7 @@ jobs:
           tap_dir="$(brew --repository)/Library/Taps/witty-terminal/homebrew-tap"
           rm -rf "$tap_dir"
           mkdir -p "$(dirname "$tap_dir")"
-          cp -R "$PWD" "$tap_dir"
+          ln -sfn "$PWD" "$tap_dir"
           HOMEBREW_NO_AUTO_UPDATE=1 brew install witty-terminal/tap/witty
 
       - name: Run brew test and CLI smoke

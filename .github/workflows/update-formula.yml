@@ -127,6 +127,18 @@ jobs:
               if not entries:
                   continue
               lines.append(f"  {block_name} do")
+              if os_name == "linux":
+                  lines.extend([
+                      '    depends_on "freetype"',
+                      '    depends_on "glib"',
+                      '    depends_on "libx11"',
+                      '    depends_on "libxcursor"',
+                      '    depends_on "libxi"',
+                      '    depends_on "libxrandr"',
+                      '    depends_on "mesa"',
+                      '    depends_on "patchelf" => :build',
+                      "",
+                  ])
               for arch, (url, sha) in entries:
                   arch_block = "on_arm" if arch == "arm" else "on_intel"
                   lines.append(f"    {arch_block} do")
@@ -143,6 +155,9 @@ jobs:
               '      bin.write_exec_script prefix/"Witty.app/Contents/MacOS/witty"',
               "    else",
               '      bin.install "bin/witty"',
+              '      system Formula["patchelf"].opt_bin/"patchelf",',
+              '             "--set-rpath", "#{HOMEBREW_PREFIX}/lib:#{lib}",',
+              '             bin/"witty"',
               "    end",
               "",
               '    lib.install Dir["lib/*"] if Dir.exist?("lib")',

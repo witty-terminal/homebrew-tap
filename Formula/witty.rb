@@ -12,6 +12,15 @@ class Witty < Formula
   end
 
   on_linux do
+    depends_on "freetype"
+    depends_on "glib"
+    depends_on "libx11"
+    depends_on "libxcursor"
+    depends_on "libxi"
+    depends_on "libxrandr"
+    depends_on "mesa"
+    depends_on "patchelf" => :build
+
     on_intel do
       url "https://github.com/witty-terminal/witty/releases/download/0.0.8/witty-linux-x86_64.tar.gz"
       sha256 "c4f9d86719ec3e7d02b72040781bc8f8d165cfd1c50994b08cc7e4f9e9383b10"
@@ -24,6 +33,9 @@ class Witty < Formula
       bin.write_exec_script prefix/"Witty.app/Contents/MacOS/witty"
     else
       bin.install "bin/witty"
+      system Formula["patchelf"].opt_bin/"patchelf",
+             "--set-rpath", "#{HOMEBREW_PREFIX}/lib:#{lib}",
+             bin/"witty"
     end
 
     lib.install Dir["lib/*"] if Dir.exist?("lib")

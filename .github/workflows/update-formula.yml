@@ -116,7 +116,7 @@ jobs:
           lines = [
               "class Witty < Formula",
               '  desc "Fast, feature-rich, cross-platform terminal emulator written in V"',
-              '  homepage "https://witty-terminal.github.io/witty/"',
+              '  homepage "https://witty-terminal.github.io/"',
               f'  version "{version}"',
               '  license "MIT"',
               "",

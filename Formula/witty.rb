@@ -1,6 +1,6 @@
 class Witty < Formula
   desc "Fast, feature-rich, cross-platform terminal emulator written in V"
-  homepage "https://witty-terminal.github.io/witty/"
+  homepage "https://witty-terminal.github.io/"
   version "0.0.8"
   license "MIT"
 

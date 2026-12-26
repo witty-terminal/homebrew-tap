@@ -47,9 +47,9 @@ gh workflow run "Update formula" --repo witty-terminal/homebrew-tap
 
 ### Release Verification
 
-`scripts/verify-release.sh` supports `WITTY_REPO` overrides and automatically switches to
-fail-closed verification whenever `SHA256SUMS` and Sigstore bundles are present in the release
-(or when `REQUIRE_SIGNATURES=1`):
+`scripts/verify-release.sh` supports `WITTY_REPO` overrides and enforces fail-closed
+`REQUIRE_SIGNATURES=1` verification by default (failing whenever `SHA256SUMS` or Sigstore
+bundles are missing or invalid):
 
 1. `SHA256SUMS` verifies against `SHA256SUMS.sigstore.json` (Cosign keyless, signer is the
    `witty` release workflow).
@@ -57,5 +57,6 @@ fail-closed verification whenever `SHA256SUMS` and Sigstore bundles are present 
 3. Each archive's `.sigstore.json` bundle verifies with Cosign.
 4. Each archive's SLSA build provenance verifies with `gh attestation verify`.
 
-For earlier releases without `SHA256SUMS` (such as `0.0.8`), `scripts/verify-release.sh` verifies
-the downloaded archives against GitHub release asset digests and `sha256sum`.
+For earlier unsigned releases (such as `0.0.8`), pass `REQUIRE_SIGNATURES=0` explicitly so
+`scripts/verify-release.sh` verifies downloaded archives against GitHub release asset digests
+and `sha256sum`.

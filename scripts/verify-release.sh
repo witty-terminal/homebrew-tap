@@ -22,7 +22,7 @@
 #           signatures are present or REQUIRE_SIGNATURES=1.
 # Env:
 #   WITTY_REPO          (default witty-terminal/witty)
-#   REQUIRE_SIGNATURES  (default 0; set to 1 to enforce fail-closed signatures)
+#   REQUIRE_SIGNATURES  (default 1; fail-closed unless set to 0 for legacy <= 0.0.8)
 #   VERIFY_DIR          (optional directory to retain downloads)
 set -euo pipefail
 
@@ -34,11 +34,15 @@ fi
 tag="$1"
 shift
 repo="${WITTY_REPO:-witty-terminal/witty}"
-require_sigs="${REQUIRE_SIGNATURES:-0}"
+require_sigs="${REQUIRE_SIGNATURES:-1}"
 issuer="https://token.actions.githubusercontent.com"
 escaped_repo="${repo//./[.]}"
 identity_re="^https://github[.]com/${escaped_repo}/[.]github/workflows/release[.]yml@"
 
+if [[ "$require_sigs" != "0" && "$require_sigs" != "1" ]]; then
+  echo "invalid REQUIRE_SIGNATURES value: '$require_sigs' (expected 0 or 1)" >&2
+  exit 2
+fi
 if ! [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
   echo "invalid tag: $tag" >&2
   exit 2
@@ -56,9 +60,13 @@ fi
 release_json="$(gh release view "$tag" -R "$repo" --json assets)"
 has_sums="$(jq -r '.assets | any(.name == "SHA256SUMS")' <<< "$release_json")"
 has_sums_sig="$(jq -r '.assets | any(.name == "SHA256SUMS.sigstore.json")' <<< "$release_json")"
+has_any_sig="$(jq -r '.assets | any(.name | endswith(".sigstore.json"))' <<< "$release_json")"
 
 if [[ "$has_sums" == "true" && "$has_sums_sig" == "true" ]]; then
   signed_mode=1
+elif [[ "$has_any_sig" == "true" || "$has_sums" == "true" ]]; then
+  echo "release $tag in $repo has partial checksum/signature assets; refusing to downgrade verification." >&2
+  exit 1
 elif [[ "$require_sigs" == "1" ]]; then
   echo "release $tag in $repo is missing SHA256SUMS or SHA256SUMS.sigstore.json and REQUIRE_SIGNATURES=1" >&2
   exit 1
@@ -88,7 +96,7 @@ if [[ "$signed_mode" -eq 1 ]]; then
 
   for asset in "$@"; do
     [[ -f "$workdir/$asset" ]] || { echo "asset not found in release $tag: $asset" >&2; exit 1; }
-    grep -F -- "  ${asset}" "$workdir/SHA256SUMS" | awk -v a="$asset" '$2 == a' > "$workdir/$asset.sum"
+    awk -v a="$asset" 'NF == 2 && $1 ~ /^[0-9a-f]{64}$/ && $2 == a { print }' "$workdir/SHA256SUMS" > "$workdir/$asset.sum"
     [[ "$(wc -l < "$workdir/$asset.sum")" -eq 1 ]] || { echo "$asset missing from SHA256SUMS" >&2; exit 1; }
     (cd "$workdir" && sha256sum -c "$asset.sum" >&2)
     (cd "$workdir" && verify_bundle "$asset")

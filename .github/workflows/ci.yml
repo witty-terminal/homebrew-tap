@@ -76,6 +76,7 @@ jobs:
       - name: Verify formula checksums against the upstream release
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUIRE_SIGNATURES: "1"
         run: |
           set -euo pipefail
           version="$(sed -n 's/^  version "\(.*\)"$/\1/p' Formula/witty.rb)"
@@ -83,6 +84,9 @@ jobs:
           tag="$(sed -n 's#.*releases/download/\([^/]*\)/.*#\1#p' Formula/witty.rb | head -n1)"
           [[ -n "$tag" ]] || { echo "::error::release tag not found in Formula/witty.rb"; exit 1; }
           [[ "${tag#v}" == "$version" ]] || { echo "::error::tag ${tag} does not match version ${version}"; exit 1; }
+          if upstream_version="$(curl -fsSL "https://raw.githubusercontent.com/witty-terminal/witty/${tag}/VERSION" 2>/dev/null | tr -d '[:space:]')" && [[ -n "$upstream_version" ]]; then
+            [[ "${upstream_version#v}" == "$version" ]] || { echo "::error::upstream VERSION (${upstream_version}) != formula version (${version})"; exit 1; }
+          fi
           mapfile -t names < <(grep -oE 'releases/download/[^"]+' Formula/witty.rb | sed 's#.*/##')
           [[ "${#names[@]}" -gt 0 ]] || { echo "::error::no release URLs in formula"; exit 1; }
           scripts/verify-release.sh "$tag" "${names[@]}" | sort > "$RUNNER_TEMP/verified.sums"

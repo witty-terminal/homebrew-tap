@@ -16,8 +16,8 @@ brew install witty
 
 | Release | macOS (`arm64`) | Linux (`x86_64`) | Linux (`aarch64`) |
 |---------|-----------------|------------------|-------------------|
-| `0.0.8` | Supported (`Witty.app` + `witty`) | Supported (`witty` + resources) | Pending upstream tarball |
-| Future signed releases | Supported | Supported | Supported when published |
+| `0.0.9+` | Supported (`Witty.app` + `witty`) | Supported (`witty` + resources) | Supported (`witty` + resources) |
+| `0.0.8` | Supported (`Witty.app` + `witty`) | Supported (`witty` + resources) | Not shipped |
 
 ## Usage
 

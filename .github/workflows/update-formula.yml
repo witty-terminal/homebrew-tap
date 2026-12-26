@@ -31,6 +31,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -41,6 +43,7 @@ jobs:
           INPUT_VERSION: ${{ github.event.inputs.version }}
           PAYLOAD_VERSION: ${{ github.event.client_payload.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUIRE_SIGNATURES: "1"
         run: |
           set -euo pipefail
           RAW_VERSION="${INPUT_VERSION:-$PAYLOAD_VERSION}"
@@ -62,6 +65,13 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          if upstream_version="$(curl -fsSL "https://raw.githubusercontent.com/witty-terminal/witty/${TAG}/VERSION" 2>/dev/null | tr -d '[:space:]')" && [[ -n "$upstream_version" ]]; then
+            if [[ "${upstream_version#v}" != "$VERSION" ]]; then
+              echo "::error::Upstream VERSION (${upstream_version}) does not match release version (${VERSION})" >&2
+              exit 1
+            fi
+          fi
 
           release_assets="$(gh release view "$TAG" -R witty-terminal/witty --json assets --jq '.assets[].name')"
           candidates=(
@@ -139,7 +149,9 @@ jobs:
                       '    depends_on "mesa"',
                       "",
                   ])
-              for arch, (url, sha) in entries:
+              for idx, (arch, (url, sha)) in enumerate(entries):
+                  if idx > 0:
+                      lines.append("")
                   arch_block = "on_arm" if arch == "arm" else "on_intel"
                   lines.append(f"    {arch_block} do")
                   lines.append(f'      url "{url}"')
@@ -204,15 +216,50 @@ jobs:
             echo "Formula/witty.rb already up to date for ${FORMULA_VERSION}"
             exit 0
           fi
+
           BRANCH="release/${FORMULA_VERSION}"
           git config user.name "Witty Release Bot"
           git config user.email "ulisescf.24@gmail.com"
-          git checkout -b "$BRANCH"
+
+          cred_helper='!f() { echo username=x-access-token; printf password=; printenv GH_TOKEN; }; f'
+          git_auth() {
+            GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c "credential.helper=${cred_helper}" "$@"
+          }
+
+          open_pr_number="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          remote_sha="$(git_auth ls-remote --heads origin "refs/heads/${BRANCH}" | awk 'NR == 1 { print $1 }')"
+
+          if [[ -n "$remote_sha" ]]; then
+            git_auth fetch --quiet origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
+            if git diff --quiet "origin/${BRANCH}" -- Formula/witty.rb && \
+               git merge-base --is-ancestor HEAD "origin/${BRANCH}" 2>/dev/null; then
+              if [[ -n "$open_pr_number" ]]; then
+                echo "Open PR #${open_pr_number} on ${BRANCH} already has up-to-date Formula/witty.rb"
+                exit 0
+              fi
+              echo "Remote branch ${BRANCH} already up to date; opening PR."
+              gh pr create \
+                --base main \
+                --head "$BRANCH" \
+                --title "chore(formula): update witty to ${FORMULA_VERSION}" \
+                --body "Automated Homebrew formula update for \`witty-terminal/witty\` \`${FORMULA_VERSION}\` verified via \`scripts/verify-release.sh\`." || \
+                echo "::warning::Branch ${BRANCH} exists; open PR manually if workflow PR creation is disabled by org policy."
+              exit 0
+            fi
+          fi
+
+          git checkout -B "$BRANCH"
           git add Formula/witty.rb
           git commit -m "chore(formula): update witty to ${FORMULA_VERSION}"
-          git push -u origin "HEAD:refs/heads/${BRANCH}"
-          if gh pr list --head "$BRANCH" --state open --json number --jq -e '.[0].number' >/dev/null 2>&1; then
-            echo "PR already open for ${BRANCH}"
+
+          if [[ -n "$remote_sha" ]]; then
+            git_auth push --force-with-lease="refs/heads/${BRANCH}:${remote_sha}" -u origin "HEAD:refs/heads/${BRANCH}"
+          else
+            git_auth push -u origin "HEAD:refs/heads/${BRANCH}"
+          fi
+
+          if [[ -n "$open_pr_number" ]]; then
+            echo "Updated existing PR #${open_pr_number} for ${BRANCH}"
           else
             gh pr create \
               --base main \

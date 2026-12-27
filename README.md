@@ -4,6 +4,8 @@
 [![Witty Release](https://img.shields.io/github/v/release/witty-terminal/witty?include_prereleases&style=flat&color=6546EF&label=witty)](https://github.com/witty-terminal/witty/releases/latest)
 
 Official Homebrew tap for the [Witty](https://github.com/witty-terminal/witty) terminal emulator.
+Track upcoming releases and milestones on the
+[Witty Roadmap](https://github.com/orgs/witty-terminal/projects/1).
 
 ## Install
 

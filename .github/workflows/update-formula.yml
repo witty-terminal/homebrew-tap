@@ -161,6 +161,8 @@ jobs:
               lines.append("")
 
           lines.extend([
+              "  preserve_rpath",
+              "",
               "  def install",
               "    if OS.mac?",
               '      prefix.install "Witty.app"',

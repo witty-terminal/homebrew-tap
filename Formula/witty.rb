@@ -32,6 +32,8 @@ class Witty < Formula
     end
   end
 
+  preserve_rpath
+
   def install
     if OS.mac?
       prefix.install "Witty.app"

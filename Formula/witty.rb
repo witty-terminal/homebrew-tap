@@ -1,13 +1,13 @@
 class Witty < Formula
   desc "Fast, feature-rich, cross-platform terminal emulator written in V"
   homepage "https://witty-terminal.github.io/"
-  version "0.0.10"
+  version "0.0.11"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/witty-terminal/witty/releases/download/0.0.10/witty-macos-arm64.tar.gz"
-      sha256 "152a06c79ac2922c9d29ecda80d4994c6498b1cf18ff3a8ab8c72d0d34419d82"
+      url "https://github.com/witty-terminal/witty/releases/download/0.0.11/witty-macos-arm64.tar.gz"
+      sha256 "d836ed8de0261c2daab7865799893f2e1d714e96d32144469c7567dba2078b88"
     end
   end
 
@@ -22,13 +22,13 @@ class Witty < Formula
     depends_on "mesa"
 
     on_arm do
-      url "https://github.com/witty-terminal/witty/releases/download/0.0.10/witty-linux-aarch64.tar.gz"
-      sha256 "46a35e63e9a41699d0b38081ac1a3960377cd9b6a536029b3b65ee30c3d8afaa"
+      url "https://github.com/witty-terminal/witty/releases/download/0.0.11/witty-linux-aarch64.tar.gz"
+      sha256 "349b5b027c4c6159694933d12eb1553876ce07df80310578d967955aae8a20f8"
     end
 
     on_intel do
-      url "https://github.com/witty-terminal/witty/releases/download/0.0.10/witty-linux-x86_64.tar.gz"
-      sha256 "12ed7c323d42440854e1bf849328f95e7c4d0eeb8f6876b1e4c67b6e2dbf91c3"
+      url "https://github.com/witty-terminal/witty/releases/download/0.0.11/witty-linux-x86_64.tar.gz"
+      sha256 "04573676505c3eeec092dd2b7cc2a69f5986f77f174c999459b543a677363dd1"
     end
   end
 

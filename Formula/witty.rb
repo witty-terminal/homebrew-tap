@@ -1,13 +1,13 @@
 class Witty < Formula
-  desc "Fast, feature-rich, cross-platform terminal emulator written in V"
+  desc "Fast, native terminal emulator built for humans and AI agents, written in V"
   homepage "https://witty-terminal.github.io/"
-  version "0.0.14"
+  version "0.0.15"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/witty-terminal/witty/releases/download/0.0.14/witty-macos-arm64.tar.gz"
-      sha256 "cce2407e547e9b064a2c74196f60756fbb0163dc4f44fb6e54f256724a8bfe82"
+      url "https://github.com/witty-terminal/witty/releases/download/0.0.15/witty-macos-arm64.tar.gz"
+      sha256 "d8f096f8fcf44508c713ce875d3c21c95e96744455d3ca2399877c31a26a2aa3"
     end
   end
 
@@ -22,13 +22,13 @@ class Witty < Formula
     depends_on "mesa"
 
     on_arm do
-      url "https://github.com/witty-terminal/witty/releases/download/0.0.14/witty-linux-aarch64.tar.gz"
-      sha256 "4a36d2f47b25587bba40fc6a3edbc8ca866166b730e85c84302e3ad1b074f56d"
+      url "https://github.com/witty-terminal/witty/releases/download/0.0.15/witty-linux-aarch64.tar.gz"
+      sha256 "2c9cffef07a4193cbef1629694406207589a24686a5d7694de1bad02d715cc10"
     end
 
     on_intel do
-      url "https://github.com/witty-terminal/witty/releases/download/0.0.14/witty-linux-x86_64.tar.gz"
-      sha256 "0fc7c46680d50e0da9ca8bb0bf20cac2fc229d27ad632517d73fb8e3f9e12d69"
+      url "https://github.com/witty-terminal/witty/releases/download/0.0.15/witty-linux-x86_64.tar.gz"
+      sha256 "441e8351fecd7a97477ddd39b8e7f091dda217a7dbba5fd316b32037573975a0"
     end
   end
 
@@ -40,6 +40,7 @@ class Witty < Formula
       bin.write_exec_script prefix/"Witty.app/Contents/MacOS/witty"
     else
       bin.install "bin/witty"
+      bin.install "bin/wittyclient" if File.exist?("bin/wittyclient")
       system formula_opt_bin("patchelf")/"patchelf",
              "--set-rpath", "#{HOMEBREW_PREFIX}/lib:#{lib}",
              bin/"witty"

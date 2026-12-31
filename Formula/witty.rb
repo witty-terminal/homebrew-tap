@@ -1,5 +1,5 @@
 class Witty < Formula
-  desc "Fast, native terminal emulator built for humans and AI agents, written in V"
+  desc "Fast, feature-rich, cross-platform terminal emulator written in V"
   homepage "https://witty-terminal.github.io/"
   version "0.0.15"
   license "MIT"
@@ -40,7 +40,6 @@ class Witty < Formula
       bin.write_exec_script prefix/"Witty.app/Contents/MacOS/witty"
     else
       bin.install "bin/witty"
-      bin.install "bin/wittyclient" if File.exist?("bin/wittyclient")
       system formula_opt_bin("patchelf")/"patchelf",
              "--set-rpath", "#{HOMEBREW_PREFIX}/lib:#{lib}",
              bin/"witty"

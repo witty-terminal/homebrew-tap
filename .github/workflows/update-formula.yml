@@ -169,6 +169,7 @@ jobs:
               '      bin.write_exec_script prefix/"Witty.app/Contents/MacOS/witty"',
               "    else",
               '      bin.install "bin/witty"',
+              '      bin.install "bin/wittyclient" if File.exist?("bin/wittyclient")',
               '      system formula_opt_bin("patchelf")/"patchelf",',
               '             "--set-rpath", "#{HOMEBREW_PREFIX}/lib:#{lib}",',
               '             bin/"witty"',

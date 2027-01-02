@@ -1,5 +1,5 @@
 class Witty < Formula
-  desc "Fast, native terminal emulator built for humans and AI agents, written in V"
+  desc "Fast, feature-rich, cross-platform terminal emulator written in V"
   homepage "https://witty-terminal.github.io/"
   version "0.0.17"
   license "MIT"
